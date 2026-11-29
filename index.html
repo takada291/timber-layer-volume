@@ -89,7 +89,7 @@
 
 <div class="card">
     <div class="header">
-        <h2>層積検尺 v4.1 <span style="font-size:0.72em; color:#2e7d32;">YOLOX-S</span></h2>
+        <h2>層積検尺 v4.2 <span style="font-size:0.72em; color:#2e7d32;">YOLOX-S</span></h2>
     </div>
     
     <div class="photo-buttons">
@@ -134,7 +134,7 @@
     <div class="result-box">
         概算材積: <span id="resultVolume" style="font-size: 1.5em; color: #d32f2f;">0.000</span> m³
         <div style="font-size: 0.6em; color: #555; margin-top: 5px;">
-            検知: <span id="resultCount">0</span> 本 / 面積: <span id="resultArea">0.000</span> m² (<span id="pixelCount">0</span> px)
+            検知: <span id="resultCount">0</span> 本<span id="resultElapsed"></span> / 面積: <span id="resultArea">0.000</span> m² (<span id="pixelCount">0</span> px)
         </div>
     </div>
 
@@ -160,7 +160,7 @@
     <div class="modal-content">
         <h3 style="margin-top:0; margin-bottom:12px; color:#e65100;">📏 寸法・断面補正の設定</h3>
         <p style="font-size:0.85em; color:#555; margin-top:0; margin-bottom:12px;">
-            AIで <b id="modalDetectedCount" style="color:#2e7d32;">0</b> 本の丸太を赤塗りしました。<br>測定条件を確認して「設定OK」を押してください。
+            AIで <b id="modalDetectedCount" style="color:#2e7d32;">0</b> 本の丸太を赤塗りしました<span id="modalElapsedText"></span>。<br>測定条件を確認して「設定OK」を押してください。
         </p>
 
         <div class="modal-section">
@@ -253,6 +253,7 @@
     let extractedMaskCtx = null;
     let extractedPixelCount = 0;
     let detectedLogCount = 0;
+    let lastDetectionTimeSec = null;
 
     // 2つの十字マーカー座標と計算結果保持用変数
     let crosshairs = [];
@@ -461,12 +462,14 @@
                 // 状態リセット
                 extractedPixelCount = 0;
                 detectedLogCount = 0;
+                lastDetectionTimeSec = null;
                 pixelsPerMeter = 0;
                 crosshairs = [];
                 showCrosshairs = false;
                 isScaleConfirmed = false;
                 actionBar.style.display = 'none';
                 document.getElementById('resultCount').innerText = "0";
+                document.getElementById('resultElapsed').innerText = "";
                 document.getElementById('pixelCount').innerText = "0";
                 calculateVolume();
                 
@@ -706,23 +709,25 @@
                 }
             });
 
-            // 赤塗りピクセル数（重複を除いた実面積ピクセル）と本数を更新
+            // 赤塗りピクセル数（重複を除いた実面積ピクセル）と本数・所要時間を更新
             const maskData = extractedMaskCtx.getImageData(0, 0, canvas.width, canvas.height).data;
             extractedPixelCount = 0;
             for (let i = 3; i < maskData.length; i += 4) {
                 if (maskData[i] > 128) extractedPixelCount++;
             }
-            const elapsedSec = ((performance.now() - tStart) / 1000).toFixed(2);
+            lastDetectionTimeSec = ((performance.now() - tStart) / 1000).toFixed(2);
             document.getElementById('resultCount').innerText = detectedLogCount.toLocaleString();
+            document.getElementById('resultElapsed').innerText = ` (${lastDetectionTimeSec}秒)`;
             document.getElementById('pixelCount').innerText = extractedPixelCount.toLocaleString();
 
             renderScene();
 
-            statusText.innerText = `✅ YOLOX-Sで ${detectedLogCount}本を赤塗りしました（${elapsedSec}秒）`;
+            statusText.innerText = `✅ YOLOX-Sで ${detectedLogCount}本を赤塗りしました（${lastDetectionTimeSec}秒）`;
             statusText.style.color = "#2e7d32";
 
             // AI赤塗り完了後、自動的に寸法・補正設定ポップアップを表示
             document.getElementById('modalDetectedCount').innerText = detectedLogCount.toLocaleString();
+            document.getElementById('modalElapsedText').innerText = `（${lastDetectionTimeSec}秒）`;
             openScaleModal();
 
         } catch (error) {
@@ -774,7 +779,8 @@
             confirmCrosshairScale();
         } else {
             renderScene();
-            statusText.innerText = `3. ${detectedLogCount}本を赤塗り済み：2つの「＋」をポールの両端へ合わせてください（細かい調整は「🔍 拡大」）`;
+            const timeLabel = lastDetectionTimeSec ? `（${lastDetectionTimeSec}秒）` : '';
+            statusText.innerText = `3. ${detectedLogCount}本を赤塗り済み${timeLabel}：2つの「＋」をポールの両端へ合わせてください（細かい調整は「🔍 拡大」）`;
             statusText.style.color = "#e65100";
         }
     }
@@ -986,7 +992,7 @@
     }
 
     // ==========================================
-    // 保存プレビュー生成とネイティブ共有 / 保存
+    // 保存プレビュー生成とネイティブ共有 / 保存（十字マーカー・ポール線なし）
     // ==========================================
     function showSavePreview() {
         statusText.innerText = "保存用画像を生成中...";
@@ -1013,8 +1019,19 @@
         offCanvas.height = canvas.height;
         const offCtx = offCanvas.getContext('2d');
 
-        // 現在のキャンバス（元画像＋赤塗り＋ポール十字線）をコピー
-        offCtx.drawImage(canvas, 0, 0);
+        // 元画像＋赤塗りマスクのみを合成（十字マーカーとポール線は除外）
+        if (originalImage) {
+            offCtx.putImageData(originalImage, 0, 0);
+        } else {
+            offCtx.drawImage(canvas, 0, 0);
+        }
+
+        if (extractedMaskCanvas) {
+            offCtx.save();
+            offCtx.globalAlpha = 0.6;
+            offCtx.drawImage(extractedMaskCanvas, 0, 0);
+            offCtx.restore();
+        }
 
         const timeStr = new Date().toLocaleString('ja-JP');
         const areaStr = currentAreaM2.toFixed(3);
