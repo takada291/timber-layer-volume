@@ -71,8 +71,14 @@
         .photo-buttons { display: flex; gap: 10px; margin-bottom: 10px; }
         .photo-buttons label { flex: 1; margin-bottom: 0; }
 
-        /* 十字マーカー確定バー */
+        /* 十字マーカー・消しゴム操作バー */
         #crosshair-action-bar { display: none; background: #fff3e0; border: 2px solid #ffb74d; border-radius: 8px; padding: 10px; margin-bottom: 12px; }
+        .mode-switch-btns { display: flex; gap: 6px; margin-bottom: 8px; }
+        .mode-btn { flex: 1; padding: 9px 4px; border: 2px solid #bdbdbd; border-radius: 6px; background: #fff; color: #424242; font-weight: bold; font-size: 0.85rem; cursor: pointer; touch-action: manipulation; box-sizing: border-box; text-align: center; }
+        .mode-btn.active-pole { background: #ede7f6; border-color: #6a1b9a; color: #4a148c; }
+        .mode-btn.active-eraser { background: #ffebee; border-color: #d32f2f; color: #b71c1c; }
+        .mode-btn.undo-btn { flex: 0.72; background: #f5f5f5; border-color: #9e9e9e; color: #333; }
+        .mode-btn:disabled { opacity: 0.45; cursor: not-allowed; }
         .action-bar-sub-btns { display: flex; gap: 8px; margin-bottom: 8px; }
 
         /* ポップアップモーダル用スタイル */
@@ -89,7 +95,7 @@
 
 <div class="card">
     <div class="header">
-        <h2>層積検尺 v4.2 <span style="font-size:0.72em; color:#2e7d32;">YOLOX-S</span></h2>
+        <h2>層積検尺 v4.3 <span style="font-size:0.72em; color:#2e7d32;">YOLOX-S</span></h2>
     </div>
     
     <div class="photo-buttons">
@@ -119,10 +125,15 @@
         <button type="button" class="zoom-ctrl-btn" data-pan="down" aria-label="下へ移動">↓</button>
     </div>
 
-    <!-- 十字マーカー調整・確定バー（AI赤塗り後に出現） -->
+    <!-- 十字マーカー調整・消しゴム・確定バー（AI赤塗り後に出現） -->
     <div id="crosshair-action-bar">
-        <div style="font-size: 0.85em; font-weight: bold; color: #e65100; margin-bottom: 8px; text-align: center;">
+        <div id="action-bar-guide" style="font-size: 0.85em; font-weight: bold; color: #e65100; margin-bottom: 8px; text-align: center;">
             👆 画面上の2つの「＋」を指でポールの両端へ移動してください
+        </div>
+        <div class="mode-switch-btns">
+            <button type="button" class="mode-btn active-pole" id="btnModePole" onclick="setInteractionMode('pole')">👆 ポール移動</button>
+            <button type="button" class="mode-btn" id="btnModeEraser" onclick="setInteractionMode('eraser')">⚪ 消しゴム</button>
+            <button type="button" class="mode-btn undo-btn" id="btnUndoErase" onclick="undoLastErase()" disabled>↩️ 戻す</button>
         </div>
         <div class="action-bar-sub-btns">
             <button type="button" class="btn btn-zoom" id="btnToggleZoom" style="flex: 1; margin-bottom: 0; padding: 9px 6px; font-size: 0.9rem;" onclick="toggleZoomMode()">🔍 拡大</button>
@@ -255,6 +266,13 @@
     let detectedLogCount = 0;
     let lastDetectionTimeSec = null;
 
+    // 検出した各丸太の楕円データ＆消しゴム操作用変数
+    let detectedEllipses = [];
+    let eraserUndoStack = [];
+    let interactionMode = 'pole'; // 'pole' | 'eraser'
+    let isErasing = false;
+    let currentEraseBatch = [];
+
     // 2つの十字マーカー座標と計算結果保持用変数
     let crosshairs = [];
     let showCrosshairs = false;
@@ -273,6 +291,136 @@
     let panRepeatTimer = null;
 
     // ==========================================
+    // 操作モード切替（ポール移動 / 消しゴム）＆ 戻す処理
+    // ==========================================
+    function setInteractionMode(mode) {
+        interactionMode = mode;
+        draggingIndex = -1;
+        isErasing = false;
+        currentEraseBatch = [];
+
+        const btnPole = document.getElementById('btnModePole');
+        const btnEraser = document.getElementById('btnModeEraser');
+        const guide = document.getElementById('action-bar-guide');
+
+        if (mode === 'eraser') {
+            btnPole.classList.remove('active-pole');
+            btnEraser.classList.add('active-eraser');
+            guide.innerText = "⚪ 誤検知の赤い丸太をタップ、または指でなぞって消去できます";
+            guide.style.color = "#c62828";
+            canvas.style.cursor = "crosshair";
+        } else {
+            btnPole.classList.add('active-pole');
+            btnEraser.classList.remove('active-eraser');
+            guide.innerText = "👆 画面上の2つの「＋」を指でポールの両端へ移動してください";
+            guide.style.color = "#e65100";
+            canvas.style.cursor = "pointer";
+        }
+        renderScene();
+    }
+
+    function updateUndoButton() {
+        const btn = document.getElementById('btnUndoErase');
+        if (btn) {
+            btn.disabled = eraserUndoStack.length === 0;
+        }
+    }
+
+    function drawMaskFromEllipses() {
+        if (!extractedMaskCtx || !extractedMaskCanvas) return;
+        extractedMaskCtx.globalCompositeOperation = 'source-over';
+        extractedMaskCtx.clearRect(0, 0, extractedMaskCanvas.width, extractedMaskCanvas.height);
+        extractedMaskCtx.fillStyle = 'rgba(255, 0, 0, 1)';
+
+        for (let i = 0; i < detectedEllipses.length; i++) {
+            const e = detectedEllipses[i];
+            if (e.rx > 0 && e.ry > 0) {
+                extractedMaskCtx.beginPath();
+                extractedMaskCtx.ellipse(e.cx, e.cy, e.rx, e.ry, 0, 0, 2 * Math.PI);
+                extractedMaskCtx.fill();
+            }
+        }
+    }
+
+    function recountMaskPixelsAndUpdateUI() {
+        if (!extractedMaskCtx) return;
+        const maskData = extractedMaskCtx.getImageData(0, 0, canvas.width, canvas.height).data;
+        let count = 0;
+        for (let i = 3; i < maskData.length; i += 4) {
+            if (maskData[i] > 128) count++;
+        }
+        extractedPixelCount = count;
+        detectedLogCount = detectedEllipses.length;
+        document.getElementById('resultCount').innerText = detectedLogCount.toLocaleString();
+        document.getElementById('pixelCount').innerText = extractedPixelCount.toLocaleString();
+        calculateVolume();
+    }
+
+    function eraseAtPoint(x, y, isInitialTap) {
+        if (detectedEllipses.length === 0) return false;
+
+        // 密集部で隣の丸太を巻き込みにくい小さめ余白でヒット判定
+        const pad = Math.max(3, 6 / zoomScale);
+        const removedIndices = [];
+
+        for (let i = 0; i < detectedEllipses.length; i++) {
+            const e = detectedEllipses[i];
+            const rx = e.rx + pad;
+            const ry = e.ry + pad;
+            const norm = ((x - e.cx) * (x - e.cx)) / (rx * rx) + ((y - e.cy) * (y - e.cy)) / (ry * ry);
+            if (norm <= 1.0) {
+                removedIndices.push(i);
+            }
+        }
+
+        // 単発タップ時に楕円のわずかに外を押した場合、極小丸太対策で最も近い1本を拾う
+        if (removedIndices.length === 0 && isInitialTap) {
+            const fallbackDist = Math.max(10, 18 / zoomScale);
+            let bestIdx = -1;
+            let bestDist = Infinity;
+            for (let i = 0; i < detectedEllipses.length; i++) {
+                const e = detectedEllipses[i];
+                const d = Math.hypot(x - e.cx, y - e.cy) - Math.max(e.rx, e.ry);
+                if (d < fallbackDist && d < bestDist) {
+                    bestDist = d;
+                    bestIdx = i;
+                }
+            }
+            if (bestIdx !== -1) removedIndices.push(bestIdx);
+        }
+
+        if (removedIndices.length === 0) return false;
+
+        // 後ろのインデックスから削除してバッチへ記録
+        for (let i = removedIndices.length - 1; i >= 0; i--) {
+            const idx = removedIndices[i];
+            const [removed] = detectedEllipses.splice(idx, 1);
+            currentEraseBatch.push(removed);
+        }
+
+        detectedLogCount = detectedEllipses.length;
+        document.getElementById('resultCount').innerText = detectedLogCount.toLocaleString();
+        drawMaskFromEllipses();
+        renderScene();
+        return true;
+    }
+
+    function undoLastErase() {
+        if (eraserUndoStack.length === 0) return;
+        const lastBatch = eraserUndoStack.pop();
+        for (let i = 0; i < lastBatch.length; i++) {
+            detectedEllipses.push(lastBatch[i]);
+        }
+        drawMaskFromEllipses();
+        recountMaskPixelsAndUpdateUI();
+        renderScene();
+        updateUndoButton();
+
+        statusText.innerText = `↩️ ${lastBatch.length}本の赤塗りを元に戻しました（現在 ${detectedLogCount}本）`;
+        statusText.style.color = "#1565c0";
+    }
+
+    // ==========================================
     // 拡大・縮小・矢印移動ロジック（AI検知アプリ共通仕様）
     // ==========================================
     function toggleZoomMode() {
@@ -280,10 +428,10 @@
         if (!isZoomPanelOpen) {
             isZoomPanelOpen = true;
             zoomScale = 1.8;
-            // デフォルトの下部ポール付近が見えやすいよう少し下寄せに初期パン
+            // ポール移動時は下部ポール付近が見えやすいよう少し下寄せ、消しゴム時は中央基準
             const baseH = canvas.offsetHeight || 225;
             panX = 0;
-            panY = -Math.round((baseH * zoomScale - baseH) * 0.35);
+            panY = (interactionMode === 'pole') ? -Math.round((baseH * zoomScale - baseH) * 0.35) : 0;
             clampPan();
             applyZoomTransform();
             renderScene();
@@ -460,6 +608,10 @@
                 extractedMaskCtx.clearRect(0, 0, width, height);
                 
                 // 状態リセット
+                detectedEllipses = [];
+                eraserUndoStack = [];
+                isErasing = false;
+                currentEraseBatch = [];
                 extractedPixelCount = 0;
                 detectedLogCount = 0;
                 lastDetectionTimeSec = null;
@@ -468,6 +620,8 @@
                 showCrosshairs = false;
                 isScaleConfirmed = false;
                 actionBar.style.display = 'none';
+                setInteractionMode('pole');
+                updateUndoButton();
                 document.getElementById('resultCount').innerText = "0";
                 document.getElementById('resultElapsed').innerText = "";
                 document.getElementById('pixelCount').innerText = "0";
@@ -690,36 +844,25 @@
             const outputTensor = results[outputName];
 
             const detections = postprocessYoloxOutput(outputTensor, canvas.width, canvas.height, selectedThreshold);
-            detectedLogCount = detections.length;
+
+            // 検出結果を楕円配列として保持（消しゴム・戻す機能で使用）
+            detectedEllipses = detections.map(d => ({
+                cx: (d.x1 + d.x2) / 2,
+                cy: (d.y1 + d.y2) / 2,
+                rx: (d.x2 - d.x1) / 2,
+                ry: (d.y2 - d.y1) / 2
+            })).filter(e => e.rx > 0 && e.ry > 0);
+            eraserUndoStack = [];
+            updateUndoButton();
 
             // マスクへ不透明の赤で塗りつぶし（重複ピクセルは1回のみカウント＝ダブルカウントなし）
-            extractedMaskCtx.globalCompositeOperation = 'source-over';
-            extractedMaskCtx.clearRect(0, 0, extractedMaskCanvas.width, extractedMaskCanvas.height);
-            extractedMaskCtx.fillStyle = 'rgba(255, 0, 0, 1)';
+            drawMaskFromEllipses();
+            recountMaskPixelsAndUpdateUI();
 
-            detections.forEach(d => {
-                const cx = (d.x1 + d.x2) / 2;
-                const cy = (d.y1 + d.y2) / 2;
-                const radiusX = (d.x2 - d.x1) / 2;
-                const radiusY = (d.y2 - d.y1) / 2;
-                if (radiusX > 0 && radiusY > 0) {
-                    extractedMaskCtx.beginPath();
-                    extractedMaskCtx.ellipse(cx, cy, radiusX, radiusY, 0, 0, 2 * Math.PI);
-                    extractedMaskCtx.fill();
-                }
-            });
-
-            // 赤塗りピクセル数（重複を除いた実面積ピクセル）と本数・所要時間を更新
-            const maskData = extractedMaskCtx.getImageData(0, 0, canvas.width, canvas.height).data;
-            extractedPixelCount = 0;
-            for (let i = 3; i < maskData.length; i += 4) {
-                if (maskData[i] > 128) extractedPixelCount++;
-            }
             lastDetectionTimeSec = ((performance.now() - tStart) / 1000).toFixed(2);
-            document.getElementById('resultCount').innerText = detectedLogCount.toLocaleString();
             document.getElementById('resultElapsed').innerText = ` (${lastDetectionTimeSec}秒)`;
-            document.getElementById('pixelCount').innerText = extractedPixelCount.toLocaleString();
 
+            setInteractionMode('pole');
             renderScene();
 
             statusText.innerText = `✅ YOLOX-Sで ${detectedLogCount}本を赤塗りしました（${lastDetectionTimeSec}秒）`;
@@ -780,7 +923,7 @@
         } else {
             renderScene();
             const timeLabel = lastDetectionTimeSec ? `（${lastDetectionTimeSec}秒）` : '';
-            statusText.innerText = `3. ${detectedLogCount}本を赤塗り済み${timeLabel}：2つの「＋」をポールの両端へ合わせてください（細かい調整は「🔍 拡大」）`;
+            statusText.innerText = `3. ${detectedLogCount}本を赤塗り済み${timeLabel}：誤検知は「⚪ 消しゴム」で消去、ポールは「＋」で合わせてください`;
             statusText.style.color = "#e65100";
         }
     }
@@ -805,6 +948,11 @@
             const lineScale = 1 / Math.pow(zoomScale, 0.75);
 
             ctx.save();
+            // 消しゴムモード中は十字マーカーを薄くして赤塗りを見やすくする
+            if (interactionMode === 'eraser') {
+                ctx.globalAlpha = 0.25;
+            }
+
             ctx.beginPath();
             ctx.moveTo(p1.x, p1.y);
             ctx.lineTo(p2.x, p2.y);
@@ -819,10 +967,10 @@
             ctx.lineWidth = Math.max(1.5, 3 * lineScale);
             if (!isScaleConfirmed) ctx.setLineDash([8 * lineScale, 6 * lineScale]);
             ctx.stroke();
-            ctx.restore();
 
             drawCrosshair(p1.x, p1.y, draggingIndex === 0);
             drawCrosshair(p2.x, p2.y, draggingIndex === 1);
+            ctx.restore();
         }
     }
 
@@ -868,7 +1016,7 @@
     }
 
     // ==========================================
-    // 十字マーカーのタッチ・マウスドラッグ操作（拡大対応）
+    // タッチ・マウス操作（ポール移動 / 消しゴム 切替対応）
     // ==========================================
     function getCanvasCoords(e) {
         const rect = canvas.getBoundingClientRect();
@@ -890,9 +1038,20 @@
     }
 
     function handlePointerDown(e) {
-        if (!showCrosshairs || crosshairs.length !== 2) return;
+        if (!showCrosshairs) return;
         const { x, y } = getCanvasCoords(e);
 
+        // 消しゴムモード
+        if (interactionMode === 'eraser') {
+            if (e.cancelable) e.preventDefault();
+            isErasing = true;
+            currentEraseBatch = [];
+            eraseAtPoint(x, y, true);
+            return;
+        }
+
+        // ポール移動モード
+        if (crosshairs.length !== 2) return;
         const d0 = Math.hypot(x - crosshairs[0].x, y - crosshairs[0].y);
         const d1 = Math.hypot(x - crosshairs[1].x, y - crosshairs[1].y);
         const hitRadius = Math.max(32, Math.max(80, canvas.width * 0.12) / zoomScale);
@@ -912,6 +1071,15 @@
     }
 
     function handlePointerMove(e) {
+        // 消しゴムなぞり中
+        if (isErasing && interactionMode === 'eraser') {
+            if (e.cancelable) e.preventDefault();
+            const { x, y } = getCanvasCoords(e);
+            eraseAtPoint(x, y, false);
+            return;
+        }
+
+        // ポール移動中
         if (draggingIndex === -1) return;
         if (e.cancelable) e.preventDefault();
         const { x, y } = getCanvasCoords(e);
@@ -920,6 +1088,21 @@
     }
 
     function handlePointerUp() {
+        // 消しゴム終了時にまとめて面積ピクセル数を再集計＆履歴保存
+        if (isErasing) {
+            isErasing = false;
+            if (currentEraseBatch.length > 0) {
+                eraserUndoStack.push(currentEraseBatch);
+                const erasedNum = currentEraseBatch.length;
+                currentEraseBatch = [];
+                recountMaskPixelsAndUpdateUI();
+                updateUndoButton();
+                statusText.innerText = `⚪ ${erasedNum}本を消去しました（残り ${detectedLogCount}本）。ポール合わせへ戻るには「👆 ポール移動」を押してください`;
+                statusText.style.color = "#c62828";
+            }
+            return;
+        }
+
         if (draggingIndex !== -1) {
             draggingIndex = -1;
             renderScene();
@@ -958,6 +1141,7 @@
 
         pixelsPerMeter = pixelDist / realPoleMeters;
         isScaleConfirmed = true;
+        setInteractionMode('pole');
         resetZoom();
         renderScene();
         calculateVolume();
