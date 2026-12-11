@@ -1,4 +1,4 @@
-const CACHE_NAME = 'timber-layer-v4.3-v47-yolox';
+const CACHE_NAME = 'timber-layer-v4.4-v47-yolox';
 const PRECACHE_URLS = [
     './',
     './index.html',
@@ -7,7 +7,8 @@ const PRECACHE_URLS = [
     './icon-512.png',
     './yolox_s_log.onnx.part1',
     './yolox_s_log.onnx.part2',
-    'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/ort.wasm.min.js'
+    './ort/ort.wasm.min.js',
+    './ort/ort-wasm-simd.wasm'
 ];
 
 self.addEventListener('install', (event) => {
@@ -25,7 +26,10 @@ self.addEventListener('activate', (event) => {
     event.waitUntil(
         caches.keys().then((keys) => {
             return Promise.all(
-                keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+                keys
+                    // 同じGitHub Pages上の他アプリ(丸太本数・AI検知等)のキャッシュを保護
+                    .filter((key) => key !== CACHE_NAME && key.startsWith('timber-layer-'))
+                    .map((key) => caches.delete(key))
             );
         }).then(() => self.clients.claim())
     );
@@ -35,21 +39,36 @@ self.addEventListener('fetch', (event) => {
     if (event.request.method !== 'GET') return;
 
     const url = new URL(event.request.url);
-    const isSameOrigin = (url.origin === self.location.origin);
-    const isOrtCdn = url.href.startsWith('https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/');
+    // GA4など外部ドメインへの通信はスルー（オフライン時でも本体に影響させない）
+    if (url.origin !== self.location.origin) return;
 
-    if (isSameOrigin || isOrtCdn) {
+    // ページ遷移はネット優先・オフライン時はキャッシュ返却
+    if (event.request.mode === 'navigate') {
         event.respondWith(
-            caches.match(event.request).then((cached) => {
-                if (cached) return cached;
-                return fetch(event.request).then((response) => {
-                    if (response && (response.status === 200 || response.type === 'opaque')) {
+            fetch(event.request)
+                .then((response) => {
+                    if (response && response.ok) {
                         const copy = response.clone();
-                        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+                        caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
                     }
                     return response;
-                });
-            })
+                })
+                .catch(() => caches.match('./index.html', { ignoreSearch: true }))
         );
+        return;
     }
+
+    // 同一オリジン（分割ONNX・ローカル同梱ort/等）はキャッシュ優先
+    event.respondWith(
+        caches.match(event.request, { ignoreSearch: true }).then((cached) => {
+            if (cached) return cached;
+            return fetch(event.request).then((response) => {
+                if (response && response.ok) {
+                    const copy = response.clone();
+                    caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+                }
+                return response;
+            });
+        })
+    );
 });
