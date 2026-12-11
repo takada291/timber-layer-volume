@@ -12,8 +12,8 @@
     <meta name="apple-mobile-web-app-title" content="層積検尺">
     <link rel="apple-touch-icon" href="icon-192.png">
 
-    <!-- ONNX Runtime Web (WASM版 / MITライセンス / 初回読込時にSWでオフラインキャッシュ) -->
-    <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/ort.wasm.min.js"></script>
+    <!-- ONNX Runtime Web (ローカル同梱版 / MITライセンス) -->
+    <script src="./ort/ort.wasm.min.js"></script>
 
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-WXBP6CPKLP"></script>
     <script>
@@ -95,7 +95,7 @@
 
 <div class="card">
     <div class="header">
-        <h2>層積検尺 v4.3 <span style="font-size:0.72em; color:#2e7d32;">YOLOX-S</span></h2>
+        <h2>層積検尺 v4.4 <span style="font-size:0.72em; color:#2e7d32;">YOLOX-S</span></h2>
     </div>
     
     <div class="photo-buttons">
@@ -238,12 +238,14 @@
     const MODEL_INPUT_SIZE = 640;
     const IOU_THRESHOLD = 0.50;
     const MAX_OBJECTS = 2000;
-    const ORT_WASM_CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/';
+    const ORT_WASM_CDN = './ort/';
     const LAST_LAYER_PARAMS_KEY = "timber_layer_last_params";
 
     window.addEventListener('load', () => {
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('./sw.js').catch(err => console.log('SW failed!', err));
+            navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+                .then(reg => reg.update())
+                .catch(err => console.log('SW failed!', err));
         }
         initPanButtons();
         loadLastLayerParams();
