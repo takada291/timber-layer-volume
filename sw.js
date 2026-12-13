@@ -1,4 +1,4 @@
-const CACHE_NAME = 'timber-layer-v4.4-v47-yolox';
+const CACHE_NAME = 'timber-layer-v4.4.1-v47-yolox';
 const PRECACHE_URLS = [
     './',
     './index.html',
