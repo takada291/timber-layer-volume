@@ -1,5 +1,5 @@
 // 層積検尺アプリ 専用 Service Worker（WebGPU + WASM 自動切替・完全オフライン対応）
-const CACHE_NAME = 'timber-layer-v4.5-webgpu';
+const CACHE_NAME = 'timber-layer-v4.5.1-webgpu';
 const MODEL_CACHE_NAME = 'timber-layer-yolox-v47';
 const WASM_CACHE_NAME = 'timber-layer-ort-webgpu-v1.31.1-asyncify';
 
