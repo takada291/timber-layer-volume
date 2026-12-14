@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>層積検尺</title>
-    
+
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#8b4513">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,8 +12,8 @@
     <meta name="apple-mobile-web-app-title" content="層積検尺">
     <link rel="apple-touch-icon" href="icon-192.png">
 
-    <!-- ONNX Runtime Web (ローカル同梱版 / MITライセンス) -->
-    <script src="./ort/ort.wasm.min.js"></script>
+    <!-- ONNX Runtime Web v1.31.1 (ローカル同梱版 / WebGPU + WASM 自動切替 / MITライセンス) -->
+    <script src="./ort-webgpu/ort.webgpu.min.js"></script>
 
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-WXBP6CPKLP"></script>
     <script>
@@ -22,13 +22,16 @@
       gtag('js', new Date());
       gtag('config', 'G-WXBP6CPKLP');
     </script>
-    
+
     <style>
         body { font-family: -apple-system, sans-serif; padding: 10px; background: #fdf5e6; color: #333; margin: 0; padding-bottom: 40px; }
         .card { background: white; padding: 15px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin-bottom: 15px; }
-        .header { border-bottom: 2px solid #8b4513; margin-bottom: 10px; padding-bottom: 5px; display: flex; justify-content: space-between; align-items: center; }
-        h2 { margin: 0; font-size: 1.2em; color: #5d4037; }
-        
+        .header { border-bottom: 2px solid #8b4513; margin-bottom: 10px; padding-bottom: 5px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+        h2 { margin: 0; font-size: 1.12em; color: #5d4037; }
+        .badge { font-size: 0.72em; background: #e3f2fd; color: #0d47a1; border: 1px solid #90caf9; padding: 3px 8px; border-radius: 99px; font-weight: bold; white-space: nowrap; }
+        .badge.gpu-on { background: #fff3e0; color: #e65100; border-color: #ffb74d; }
+        .badge.wasm-on { background: #e8f5e9; color: #2e7d32; border-color: #a5d6a7; cursor: pointer; }
+
         .btn { display: block; width: 100%; padding: 12px; border: none; border-radius: 6px; font-weight: bold; font-size: 1rem; color: white; margin-bottom: 10px; cursor: pointer; text-align: center; box-sizing: border-box; touch-action: manipulation; }
         .btn-blue { background: #1565c0; }
         .btn-green { background: #2e7d32; }
@@ -49,20 +52,20 @@
         .zoom-ctrl-btn:active { background: #bbdefb; transform: scale(0.96); }
         .zoom-ctrl-btn.zoom-pm { background: #1565c0; color: #fff; border-color: #0d47a1; }
         .zoom-ctrl-btn.zoom-pm:active { background: #0d47a1; }
-        
+
         .control-group { margin-bottom: 15px; background: #fff3e0; padding: 12px; border-radius: 8px; border: 1px solid #ffcc80; }
         .control-group.rf-group { background: #e8f5e9; border-color: #81c784; margin-bottom: 0; }
-        
+
         label { font-weight: bold; font-size: 0.9em; display: block; margin-bottom: 5px; color: #5d4037; }
         input[type="number"], select { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 6px; font-size: 1rem; box-sizing: border-box; background: white; }
-        
+
         .input-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
         .input-row label { margin-bottom: 0; width: 38%; }
         .input-row select, .input-row input { width: 60%; margin-bottom: 0; font-weight: bold; }
 
         .result-box { background: #e8f5e9; border: 2px solid #4caf50; padding: 15px; border-radius: 8px; text-align: center; font-size: 1.2em; font-weight: bold; color: #1b5e20; margin-bottom: 15px; }
         #status-text { color: #d32f2f; font-weight: bold; font-size: 0.92em; margin-bottom: 10px; text-align: center; line-height: 1.4; }
-        
+
         .toggle-box { margin-top: 10px; padding: 10px; background: #fff; border-radius: 6px; border: 1px solid #ccc; text-align: left; }
         .toggle-label { display: flex; align-items: center; margin: 0; color: #1565c0; cursor: pointer; font-weight: bold; font-size: 0.9em; }
         .toggle-checkbox { width: auto; margin: 0 10px 0 0; transform: scale(1.3); }
@@ -71,14 +74,25 @@
         .photo-buttons { display: flex; gap: 10px; margin-bottom: 10px; }
         .photo-buttons label { flex: 1; margin-bottom: 0; }
 
-        /* 十字マーカー・消しゴム操作バー */
+        /* 十字マーカー・消しゴム・個別追加操作バー */
         #crosshair-action-bar { display: none; background: #fff3e0; border: 2px solid #ffb74d; border-radius: 8px; padding: 10px; margin-bottom: 12px; }
-        .mode-switch-btns { display: flex; gap: 6px; margin-bottom: 8px; }
-        .mode-btn { flex: 1; padding: 9px 4px; border: 2px solid #bdbdbd; border-radius: 6px; background: #fff; color: #424242; font-weight: bold; font-size: 0.85rem; cursor: pointer; touch-action: manipulation; box-sizing: border-box; text-align: center; }
+        .mode-switch-btns { display: flex; gap: 5px; margin-bottom: 8px; }
+        .mode-btn { flex: 1; padding: 9px 2px; border: 2px solid #bdbdbd; border-radius: 6px; background: #fff; color: #424242; font-weight: bold; font-size: 0.8em; cursor: pointer; touch-action: manipulation; box-sizing: border-box; text-align: center; white-space: nowrap; }
         .mode-btn.active-pole { background: #ede7f6; border-color: #6a1b9a; color: #4a148c; }
         .mode-btn.active-eraser { background: #ffebee; border-color: #d32f2f; color: #b71c1c; }
+        .mode-btn.active-add { background: #e0f7fa; border-color: #00838f; color: #006064; }
         .mode-btn.undo-btn { flex: 0.72; background: #f5f5f5; border-color: #9e9e9e; color: #333; }
         .mode-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+        /* 個別追加サイズ微調整バー（追加モード時のみ表示） */
+        #add-size-bar { display: none; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; padding: 7px 8px; background: #e0f7fa; border: 1.5px solid #4dd0e1; border-radius: 8px; }
+        .add-size-label { font-size: 0.78em; font-weight: bold; color: #006064; white-space: nowrap; }
+        .add-size-btns { display: flex; gap: 5px; flex: 1; justify-content: flex-end; }
+        .add-size-btn { padding: 6px 9px; border: 1px solid #0097a7; border-radius: 6px; background: #fff; color: #006064; font-weight: bold; font-size: 0.82em; cursor: pointer; touch-action: manipulation; white-space: nowrap; }
+        .add-size-btn.pm { background: #00838f; color: #fff; min-width: 50px; }
+        .add-size-btn:active { opacity: 0.8; transform: scale(0.97); }
+        .add-size-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
         .action-bar-sub-btns { display: flex; gap: 8px; margin-bottom: 8px; }
 
         /* ポップアップモーダル用スタイル */
@@ -95,21 +109,22 @@
 
 <div class="card">
     <div class="header">
-        <h2>層積検尺 v4.4 <span style="font-size:0.72em; color:#2e7d32;">YOLOX-S</span></h2>
+        <h2>層積検尺 <span style="font-size:0.75em; color:#2e7d32;">v4.5 GPU</span></h2>
+        <span class="badge" id="backendBadge">⚡ WebGPU対応</span>
     </div>
-    
+
     <div class="photo-buttons">
         <label class="btn btn-blue">
             📸 写真を撮る
             <input type="file" id="imageInputCamera" accept="image/*" capture="environment" style="display: none;">
         </label>
         <label class="btn btn-blue" style="background-color: #0288d1;">
-            🖼️ 写真を選ぶ
+            🖼️ 写真 / パノラマを選ぶ
             <input type="file" id="imageInputFile" accept="image/*" style="display: none;">
         </label>
     </div>
 
-    <div id="status-text">1. 写真を読み込んでください</div>
+    <div id="status-text">1. 写真（パノラマ可）を読み込んでください</div>
 
     <div id="canvas-container">
         <canvas id="mainCanvas"></canvas>
@@ -125,16 +140,28 @@
         <button type="button" class="zoom-ctrl-btn" data-pan="down" aria-label="下へ移動">↓</button>
     </div>
 
-    <!-- 十字マーカー調整・消しゴム・確定バー（AI赤塗り後に出現） -->
+    <!-- 十字マーカー調整・消しゴム・個別追加・確定バー（AI赤塗り後に出現） -->
     <div id="crosshair-action-bar">
-        <div id="action-bar-guide" style="font-size: 0.85em; font-weight: bold; color: #e65100; margin-bottom: 8px; text-align: center;">
+        <div id="action-bar-guide" style="font-size: 0.84em; font-weight: bold; color: #e65100; margin-bottom: 8px; text-align: center;">
             👆 画面上の2つの「＋」を指でポールの両端へ移動してください
         </div>
         <div class="mode-switch-btns">
-            <button type="button" class="mode-btn active-pole" id="btnModePole" onclick="setInteractionMode('pole')">👆 ポール移動</button>
-            <button type="button" class="mode-btn" id="btnModeEraser" onclick="setInteractionMode('eraser')">⚪ 消しゴム</button>
-            <button type="button" class="mode-btn undo-btn" id="btnUndoErase" onclick="undoLastErase()" disabled>↩️ 戻す</button>
+            <button type="button" class="mode-btn active-pole" id="btnModePole" onclick="setInteractionMode('pole')">👆 ポール</button>
+            <button type="button" class="mode-btn" id="btnModeEraser" onclick="setInteractionMode('eraser')">⚪ 消去</button>
+            <button type="button" class="mode-btn" id="btnModeAdd" onclick="setInteractionMode('add')">➕ 追加</button>
+            <button type="button" class="mode-btn undo-btn" id="btnUndoAction" onclick="undoLastAction()" disabled>↩️ 戻す</button>
         </div>
+
+        <!-- 追加モード時のみ表示：直前に追加した楕円のサイズ微調整バー（案A） -->
+        <div id="add-size-bar">
+            <span class="add-size-label" id="addSizeLabel">周囲サイズ自動</span>
+            <div class="add-size-btns">
+                <button type="button" class="add-size-btn pm" id="btnAddSmaller" onclick="adjustLastAddedEllipseSize(0.9)" disabled>－ 小</button>
+                <button type="button" class="add-size-btn pm" id="btnAddLarger" onclick="adjustLastAddedEllipseSize(1.1)" disabled>＋ 大</button>
+                <button type="button" class="add-size-btn" onclick="resetManualAddSize()">自動サイズ</button>
+            </div>
+        </div>
+
         <div class="action-bar-sub-btns">
             <button type="button" class="btn btn-zoom" id="btnToggleZoom" style="flex: 1; margin-bottom: 0; padding: 9px 6px; font-size: 0.9rem;" onclick="toggleZoomMode()">🔍 拡大</button>
             <button type="button" class="btn btn-gray" style="flex: 1; margin-bottom: 0; padding: 9px 6px; font-size: 0.9rem;" onclick="openScaleModal()">⚙️ 寸法設定</button>
@@ -149,9 +176,9 @@
         </div>
     </div>
 
-    <!-- ローカルAIモデルによる高速自動赤塗りエリア（YOLOX-S / Apache-2.0 / 完全オフライン・上限2000本） -->
+    <!-- ローカルAIモデルによる高速自動赤塗りエリア（YOLOX-S / WebGPU + パノラマ自動分割） -->
     <div class="control-group rf-group">
-        <label style="color: #2e7d32;">🧠 AIによる自動赤塗り（YOLOX-S・オフライン高速）</label>
+        <label style="color: #2e7d32;">🧠 AIによる自動赤塗り（YOLOX-S・WebGPU高速＆パノラマ対応）</label>
         <button class="btn btn-teal" id="btnLoadModel" onclick="loadOnnxModel()">📥 認識モデル読込（事前キャッシュ用）</button>
         <div class="input-row">
             <label style="color: #2e7d32;">🎯 検出感度</label>
@@ -163,7 +190,7 @@
         </div>
         <button class="btn btn-green" id="btnRunAI" onclick="runOnnxPainting()" style="margin-bottom: 0;">⚡ AIで一括赤塗り</button>
     </div>
-    <div class="license-note">ONNX Runtime Web (MIT) / YOLOX-S Custom Model (Apache-2.0)</div>
+    <div class="license-note">ONNX Runtime Web v1.31.1 (MIT) / YOLOX-S Custom Model v47 (Apache-2.0)</div>
 </div>
 
 <!-- AI赤塗り完了後に自動表示される「ポール実寸・丸太奥行・断面補正」設定モーダル -->
@@ -229,16 +256,25 @@
 
 <script>
     // ==========================================
-    // YOLOX-S ONNX ローカル推論設定（Apache-2.0 / 2分割自動結合・上限2000本）
+    // YOLOX-S ONNX ローカル推論設定（WebGPU優先 + WASM自動切替 / 2分割結合 / パノラマ自動分割）
     // ==========================================
     const ONNX_MODEL_PARTS = [
         './yolox_s_log.onnx.part1',
         './yolox_s_log.onnx.part2'
     ];
+    const WASM_PARTS = [
+        './ort-webgpu/ort-wasm-simd-threaded.asyncify.wasm.part1',
+        './ort-webgpu/ort-wasm-simd-threaded.asyncify.wasm.part2'
+    ];
+    const ORT_MJS_PATH = './ort-webgpu/ort-wasm-simd-threaded.asyncify.mjs';
+    const MODEL_CACHE_NAME = 'timber-layer-yolox-v47';
+    const WASM_CACHE_NAME = 'timber-layer-ort-webgpu-v1.31.1-asyncify';
+
     const MODEL_INPUT_SIZE = 640;
     const IOU_THRESHOLD = 0.50;
-    const MAX_OBJECTS = 2000;
-    const ORT_WASM_CDN = './ort/';
+    const PANO_MERGE_IOU = 0.45;
+    const MAX_OBJECTS_TILE = 2000;
+    const MAX_OBJECTS_TOTAL = 5000;
     const LAST_LAYER_PARAMS_KEY = "timber_layer_last_params";
 
     window.addEventListener('load', () => {
@@ -258,28 +294,44 @@
     const statusText = document.getElementById('status-text');
     const btnRunAI = document.getElementById('btnRunAI');
     const actionBar = document.getElementById('crosshair-action-bar');
-    
+    const backendBadge = document.getElementById('backendBadge');
+
     let originalImage = null;
+    let currentIsPanoramic = false;
+
+    // ONNX推論・バックエンド状態
     let ortSession = null;
+    let activeBackend = null; // 'webgpu' | 'wasm' | null
+    let forceWasmFallback = false;
+    let webgpuErrorReason = '';
+    let wasmBlobUrl = null;
     let prepCanvas = null;
-    let extractedMaskCanvas = null; 
+
+    let extractedMaskCanvas = null;
     let extractedMaskCtx = null;
     let extractedPixelCount = 0;
     let detectedLogCount = 0;
     let lastDetectionTimeSec = null;
 
-    // 検出した各丸太の楕円データ＆消しゴム操作用変数
+    // 検出楕円・統一Undo（消しゴム＆個別追加）
     let detectedEllipses = [];
-    let eraserUndoStack = [];
-    let interactionMode = 'pole'; // 'pole' | 'eraser'
+    let actionHistory = [];       // { type: 'erase', ellipses: [...] } | { type: 'add', ellipse }
+    let interactionMode = 'pole'; // 'pole' | 'eraser' | 'add'
+    let lastAddedEllipse = null;
+    let manualAddRadius = null;   // 手動サイズ調整後の引き継ぎ { rx, ry }
+
+    // ポインタ操作状態（タッチ・マウス統一で二重発火防止）
+    let activePointerId = null;
+    let pointerDownClientX = 0;
+    let pointerDownClientY = 0;
     let isErasing = false;
     let currentEraseBatch = [];
+    let draggingIndex = -1;
 
     // 2つの十字マーカー座標と計算結果保持用変数
     let crosshairs = [];
     let showCrosshairs = false;
     let isScaleConfirmed = false;
-    let draggingIndex = -1;
     let pixelsPerMeter = 0;
     let currentAreaM2 = 0;
     let currentVolumeM3 = 0;
@@ -292,40 +344,102 @@
     let panY = 0;
     let panRepeatTimer = null;
 
+    function updateBackendBadge() {
+        if (activeBackend === 'webgpu') {
+            backendBadge.innerText = '⚡ WebGPU';
+            backendBadge.className = 'badge gpu-on';
+            backendBadge.onclick = null;
+        } else if (activeBackend === 'wasm') {
+            backendBadge.innerText = '🐢 WASM';
+            backendBadge.className = 'badge wasm-on';
+            backendBadge.onclick = webgpuErrorReason
+                ? () => alert(`WASMへ自動切替されました:\n${webgpuErrorReason}`)
+                : null;
+        } else {
+            backendBadge.innerText = '⚡ WebGPU対応';
+            backendBadge.className = 'badge';
+            backendBadge.onclick = null;
+        }
+    }
+
+    async function releaseCurrentSession() {
+        if (ortSession) {
+            try {
+                if (typeof ortSession.release === 'function') await ortSession.release();
+            } catch (e) { console.warn('Session release warn:', e); }
+            ortSession = null;
+        }
+        activeBackend = null;
+        updateBackendBadge();
+    }
+
     // ==========================================
-    // 操作モード切替（ポール移動 / 消しゴム）＆ 戻す処理
+    // 操作モード切替（ポール / 消しゴム / 個別追加）＆ 統一Undo
     // ==========================================
+    function updateAddSizeBarUi() {
+        const bar = document.getElementById('add-size-bar');
+        const btnSm = document.getElementById('btnAddSmaller');
+        const btnLg = document.getElementById('btnAddLarger');
+        const label = document.getElementById('addSizeLabel');
+
+        const visible = (interactionMode === 'add' && showCrosshairs);
+        bar.style.display = visible ? 'flex' : 'none';
+
+        const hasTarget = !!(lastAddedEllipse && detectedEllipses.includes(lastAddedEllipse));
+        btnSm.disabled = !hasTarget;
+        btnLg.disabled = !hasTarget;
+
+        if (hasTarget) {
+            const diaPx = Math.round(Math.min(lastAddedEllipse.rx, lastAddedEllipse.ry) * 2);
+            label.innerText = `選択丸太: 約${diaPx}px`;
+        } else if (manualAddRadius) {
+            const diaPx = Math.round(Math.min(manualAddRadius.rx, manualAddRadius.ry) * 2);
+            label.innerText = `固定: 約${diaPx}px`;
+        } else {
+            label.innerText = `周囲サイズ自動`;
+        }
+    }
+
     function setInteractionMode(mode) {
         interactionMode = mode;
         draggingIndex = -1;
         isErasing = false;
+        activePointerId = null;
         currentEraseBatch = [];
 
         const btnPole = document.getElementById('btnModePole');
         const btnEraser = document.getElementById('btnModeEraser');
+        const btnAdd = document.getElementById('btnModeAdd');
         const guide = document.getElementById('action-bar-guide');
 
+        btnPole.classList.remove('active-pole');
+        btnEraser.classList.remove('active-eraser');
+        btnAdd.classList.remove('active-add');
+
         if (mode === 'eraser') {
-            btnPole.classList.remove('active-pole');
             btnEraser.classList.add('active-eraser');
             guide.innerText = "⚪ 誤検知の赤い丸太をタップ、または指でなぞって消去できます";
             guide.style.color = "#c62828";
             canvas.style.cursor = "crosshair";
+        } else if (mode === 'add') {
+            btnAdd.classList.add('active-add');
+            guide.innerText = "➕ 検知漏れ木口の中心をタップして追加（直後に「－ 小 / ＋ 大」で微調整）";
+            guide.style.color = "#006064";
+            canvas.style.cursor = "crosshair";
         } else {
             btnPole.classList.add('active-pole');
-            btnEraser.classList.remove('active-eraser');
             guide.innerText = "👆 画面上の2つの「＋」を指でポールの両端へ移動してください";
             guide.style.color = "#e65100";
             canvas.style.cursor = "pointer";
         }
+
+        updateAddSizeBarUi();
         renderScene();
     }
 
     function updateUndoButton() {
-        const btn = document.getElementById('btnUndoErase');
-        if (btn) {
-            btn.disabled = eraserUndoStack.length === 0;
-        }
+        const btn = document.getElementById('btnUndoAction');
+        if (btn) btn.disabled = actionHistory.length === 0;
     }
 
     function drawMaskFromEllipses() {
@@ -358,10 +472,74 @@
         calculateVolume();
     }
 
+    function estimateRadiusAt(x, y) {
+        if (manualAddRadius) {
+            return { rx: manualAddRadius.rx, ry: manualAddRadius.ry };
+        }
+        if (detectedEllipses.length > 0) {
+            const withDist = detectedEllipses.map(e => ({
+                rx: e.rx,
+                ry: e.ry,
+                d: Math.hypot(e.cx - x, e.cy - y)
+            }));
+            withDist.sort((a, b) => a.d - b.d);
+            const sample = withDist.slice(0, Math.min(5, withDist.length));
+            const rxs = sample.map(s => s.rx).sort((a, b) => a - b);
+            const rys = sample.map(s => s.ry).sort((a, b) => a - b);
+            const mid = Math.floor(sample.length / 2);
+            return { rx: rxs[mid], ry: rys[mid] };
+        }
+        const fallback = Math.max(12, Math.round(Math.min(canvas.width, canvas.height) * 0.04));
+        return { rx: fallback, ry: fallback };
+    }
+
+    function addManualEllipseAt(cx, cy) {
+        const r = estimateRadiusAt(cx, cy);
+        const rx = Math.max(5, Math.min(canvas.width * 0.4, r.rx));
+        const ry = Math.max(5, Math.min(canvas.height * 0.4, r.ry));
+
+        const newEllipse = { cx, cy, rx, ry, isManual: true };
+        detectedEllipses.push(newEllipse);
+        lastAddedEllipse = newEllipse;
+        actionHistory.push({ type: 'add', ellipse: newEllipse });
+
+        drawMaskFromEllipses();
+        recountMaskPixelsAndUpdateUI();
+        renderScene();
+        updateUndoButton();
+        updateAddSizeBarUi();
+
+        statusText.innerText = `➕ 1本追加しました（現在 ${detectedLogCount}本）。「－ 小 / ＋ 大」でサイズ微調整できます`;
+        statusText.style.color = "#006064";
+    }
+
+    function adjustLastAddedEllipseSize(factor) {
+        if (!lastAddedEllipse || !detectedEllipses.includes(lastAddedEllipse)) return;
+        const minR = 5;
+        const maxR = Math.min(canvas.width, canvas.height) * 0.4;
+
+        lastAddedEllipse.rx = Math.max(minR, Math.min(maxR, lastAddedEllipse.rx * factor));
+        lastAddedEllipse.ry = Math.max(minR, Math.min(maxR, lastAddedEllipse.ry * factor));
+        manualAddRadius = { rx: lastAddedEllipse.rx, ry: lastAddedEllipse.ry };
+
+        drawMaskFromEllipses();
+        recountMaskPixelsAndUpdateUI();
+        renderScene();
+        updateAddSizeBarUi();
+    }
+
+    function resetManualAddSize() {
+        manualAddRadius = null;
+        lastAddedEllipse = null;
+        renderScene();
+        updateAddSizeBarUi();
+        statusText.innerText = `➕ 追加サイズを「周囲サイズ自動」へ戻しました（現在 ${detectedLogCount}本）`;
+        statusText.style.color = "#006064";
+    }
+
     function eraseAtPoint(x, y, isInitialTap) {
         if (detectedEllipses.length === 0) return false;
 
-        // 密集部で隣の丸太を巻き込みにくい小さめ余白でヒット判定
         const pad = Math.max(3, 6 / zoomScale);
         const removedIndices = [];
 
@@ -370,12 +548,9 @@
             const rx = e.rx + pad;
             const ry = e.ry + pad;
             const norm = ((x - e.cx) * (x - e.cx)) / (rx * rx) + ((y - e.cy) * (y - e.cy)) / (ry * ry);
-            if (norm <= 1.0) {
-                removedIndices.push(i);
-            }
+            if (norm <= 1.0) removedIndices.push(i);
         }
 
-        // 単発タップ時に楕円のわずかに外を押した場合、極小丸太対策で最も近い1本を拾う
         if (removedIndices.length === 0 && isInitialTap) {
             const fallbackDist = Math.max(10, 18 / zoomScale);
             let bestIdx = -1;
@@ -393,10 +568,10 @@
 
         if (removedIndices.length === 0) return false;
 
-        // 後ろのインデックスから削除してバッチへ記録
         for (let i = removedIndices.length - 1; i >= 0; i--) {
             const idx = removedIndices[i];
             const [removed] = detectedEllipses.splice(idx, 1);
+            if (removed === lastAddedEllipse) lastAddedEllipse = null;
             currentEraseBatch.push(removed);
         }
 
@@ -407,30 +582,41 @@
         return true;
     }
 
-    function undoLastErase() {
-        if (eraserUndoStack.length === 0) return;
-        const lastBatch = eraserUndoStack.pop();
-        for (let i = 0; i < lastBatch.length; i++) {
-            detectedEllipses.push(lastBatch[i]);
+    function undoLastAction() {
+        if (actionHistory.length === 0) return;
+        const last = actionHistory.pop();
+        let msg = '';
+
+        if (last.type === 'erase') {
+            for (let i = 0; i < last.ellipses.length; i++) {
+                detectedEllipses.push(last.ellipses[i]);
+            }
+            msg = `↩️ 消去した ${last.ellipses.length}本の赤塗りを元に戻しました（現在 ${detectedEllipses.length}本）`;
+        } else if (last.type === 'add') {
+            const idx = detectedEllipses.indexOf(last.ellipse);
+            if (idx !== -1) detectedEllipses.splice(idx, 1);
+            if (lastAddedEllipse === last.ellipse) lastAddedEllipse = null;
+            msg = `↩️ 追加した1本を取り消しました（現在 ${detectedEllipses.length}本）`;
         }
+
         drawMaskFromEllipses();
         recountMaskPixelsAndUpdateUI();
         renderScene();
         updateUndoButton();
+        updateAddSizeBarUi();
 
-        statusText.innerText = `↩️ ${lastBatch.length}本の赤塗りを元に戻しました（現在 ${detectedLogCount}本）`;
+        statusText.innerText = msg;
         statusText.style.color = "#1565c0";
     }
 
     // ==========================================
-    // 拡大・縮小・矢印移動ロジック（AI検知アプリ共通仕様）
+    // 拡大・縮小・矢印移動ロジック
     // ==========================================
     function toggleZoomMode() {
         if (!originalImage) return alert("先に写真を読み込んでください");
         if (!isZoomPanelOpen) {
             isZoomPanelOpen = true;
-            zoomScale = 1.8;
-            // ポール移動時は下部ポール付近が見えやすいよう少し下寄せ、消しゴム時は中央基準
+            zoomScale = currentIsPanoramic ? 2.4 : 1.8;
             const baseH = canvas.offsetHeight || 225;
             panX = 0;
             panY = (interactionMode === 'pole') ? -Math.round((baseH * zoomScale - baseH) * 0.35) : 0;
@@ -464,7 +650,8 @@
 
     function adjustZoom(delta) {
         if (!originalImage) return;
-        zoomScale = Math.max(1.0, Math.min(4.0, Math.round((zoomScale + delta) * 10) / 10));
+        const maxZ = currentIsPanoramic ? 6.0 : 4.0;
+        zoomScale = Math.max(1.0, Math.min(maxZ, Math.round((zoomScale + delta) * 10) / 10));
         clampPan();
         applyZoomTransform();
         renderScene();
@@ -572,7 +759,7 @@
     }
 
     // ==========================================
-    // 画像読み込み処理
+    // 画像読み込み処理（通常写真・パノラマ自動判定）
     // ==========================================
     function handleImageUpload(e) {
         const file = e.target.files[0];
@@ -581,13 +768,26 @@
         reader.onload = function(event) {
             const img = new Image();
             img.onload = function() {
-                const maxWidth = 1200;
-                let width = img.width;
-                let height = img.height;
-                if (width > maxWidth) {
-                    height = Math.floor(height * (maxWidth / width));
-                    width = maxWidth;
+                let width = img.naturalWidth || img.width;
+                let height = img.naturalHeight || img.height;
+                const aspect = width / height;
+                currentIsPanoramic = aspect > 1.6;
+
+                if (currentIsPanoramic) {
+                    const maxLong = 3600, maxShort = 1200, maxPixels = 4200000;
+                    let scale = Math.min(1, maxLong / width, maxShort / height);
+                    if ((width * scale) * (height * scale) > maxPixels) {
+                        scale *= Math.sqrt(maxPixels / ((width * scale) * (height * scale)));
+                    }
+                    width = Math.max(1, Math.round(width * scale));
+                    height = Math.max(1, Math.round(height * scale));
+                } else {
+                    const maxSide = 1200;
+                    const scale = Math.min(1, maxSide / Math.max(width, height));
+                    width = Math.max(1, Math.round(width * scale));
+                    height = Math.max(1, Math.round(height * scale));
                 }
+
                 resetZoom();
                 canvas.width = width;
                 canvas.height = height;
@@ -600,7 +800,7 @@
                 canvas.style.display = 'none';
                 void canvas.offsetHeight;
                 canvas.style.display = 'block';
-                
+
                 if (!extractedMaskCanvas) {
                     extractedMaskCanvas = document.createElement('canvas');
                 }
@@ -608,11 +808,14 @@
                 extractedMaskCanvas.height = height;
                 extractedMaskCtx = extractedMaskCanvas.getContext('2d', { willReadFrequently: true });
                 extractedMaskCtx.clearRect(0, 0, width, height);
-                
+
                 // 状態リセット
                 detectedEllipses = [];
-                eraserUndoStack = [];
+                actionHistory = [];
+                lastAddedEllipse = null;
+                manualAddRadius = null;
                 isErasing = false;
+                activePointerId = null;
                 currentEraseBatch = [];
                 extractedPixelCount = 0;
                 detectedLogCount = 0;
@@ -628,16 +831,18 @@
                 document.getElementById('resultElapsed').innerText = "";
                 document.getElementById('pixelCount').innerText = "0";
                 calculateVolume();
-                
-                statusText.innerText = "2. 「AIで一括赤塗り」を実行してください";
+
+                statusText.innerText = currentIsPanoramic
+                    ? "2. 🌄 パノラマ画像を読み込みました。「AIで一括赤塗り」で自動分割検知します"
+                    : "2. 「AIで一括赤塗り」を実行してください";
                 statusText.style.color = "#1565c0";
-            }
+            };
             img.src = event.target.result;
-        }
+        };
         reader.readAsDataURL(file);
         e.target.value = '';
     }
-    
+
     imageInputCamera.addEventListener('change', handleImageUpload);
     imageInputFile.addEventListener('change', handleImageUpload);
 
@@ -650,17 +855,29 @@
     }
 
     // ==========================================
-    // ONNX Runtime Web ローカル推論エンジン（YOLOX-S / 2分割自動結合 / 上限2000本）
+    // 分割ファイル取得・結合（Cache API対応）＆ ONNX WebGPU / WASM 自動切替
     // ==========================================
-    async function fetchAndMergeModelParts(urls) {
-        const buffers = await Promise.all(urls.map(async (url) => {
-            const res = await fetch(url);
-            if (!res.ok) {
-                throw new Error(`モデルファイル (${url}) が見つかりません (HTTP ${res.status})。アップロード完了後に再試行してください。`);
+    async function fetchPartWithCache(url, cacheName) {
+        if ('caches' in window) {
+            try {
+                const cache = await caches.open(cacheName);
+                const cached = await cache.match(url);
+                if (cached) return await cached.arrayBuffer();
+                const res = await fetch(url);
+                if (!res.ok) throw new Error(`${url} の取得に失敗 (HTTP ${res.status})`);
+                await cache.put(url, res.clone());
+                return await res.arrayBuffer();
+            } catch (e) {
+                console.warn('Cache API fallback:', e);
             }
-            return await res.arrayBuffer();
-        }));
+        }
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`${url} の取得に失敗 (HTTP ${res.status})`);
+        return await res.arrayBuffer();
+    }
 
+    async function fetchAndMergeParts(urls, cacheName) {
+        const buffers = await Promise.all(urls.map(u => fetchPartWithCache(u, cacheName)));
         const totalLength = buffers.reduce((sum, buf) => sum + buf.byteLength, 0);
         const merged = new Uint8Array(totalLength);
         let offset = 0;
@@ -677,33 +894,72 @@
             throw new Error("推論エンジンが読み込まれていません。初回はオンライン環境でページを開いてください。");
         }
 
-        ort.env.wasm.wasmPaths = ORT_WASM_CDN;
+        if (!wasmBlobUrl) {
+            const wasmMerged = await fetchAndMergeParts(WASM_PARTS, WASM_CACHE_NAME);
+            wasmBlobUrl = URL.createObjectURL(new Blob([wasmMerged], { type: 'application/wasm' }));
+        }
+
+        ort.env.wasm.wasmPaths = {
+            mjs: new URL(ORT_MJS_PATH, window.location.href).href,
+            wasm: wasmBlobUrl
+        };
         ort.env.wasm.numThreads = 1;
         ort.env.wasm.simd = true;
 
-        const modelBytes = await fetchAndMergeModelParts(ONNX_MODEL_PARTS);
+        const modelBytes = await fetchAndMergeParts(ONNX_MODEL_PARTS, MODEL_CACHE_NAME);
+
+        // 1. WebGPU を優先試行（非対応端末・初期化失敗時は自動WASMへ）
+        if (!forceWasmFallback) {
+            if (!('gpu' in navigator) || !navigator.gpu) {
+                webgpuErrorReason = 'ブラウザがWebGPUに非対応です';
+            } else {
+                try {
+                    const adapter = await navigator.gpu.requestAdapter();
+                    if (!adapter) {
+                        webgpuErrorReason = 'GPUアダプタを取得できませんでした';
+                    } else {
+                        ortSession = await ort.InferenceSession.create(modelBytes, {
+                            executionProviders: ['webgpu'],
+                            graphOptimizationLevel: 'all'
+                        });
+                        activeBackend = 'webgpu';
+                        webgpuErrorReason = '';
+                        updateBackendBadge();
+                        return ortSession;
+                    }
+                } catch (gpuErr) {
+                    console.warn('WebGPU init failed, fallback to wasm:', gpuErr);
+                    webgpuErrorReason = `WebGPU初期化失敗: ${gpuErr && gpuErr.message ? gpuErr.message : String(gpuErr)}`;
+                }
+            }
+        }
+
+        // 2. WASM（CPU）フォールバック
         ortSession = await ort.InferenceSession.create(modelBytes, {
             executionProviders: ['wasm'],
             graphOptimizationLevel: 'all'
         });
+        activeBackend = 'wasm';
+        updateBackendBadge();
         return ortSession;
     }
 
     async function loadOnnxModel() {
         const btn = document.getElementById('btnLoadModel');
         btn.disabled = true;
-        btn.innerText = "⏳ YOLOX-Sモデル結合・読込中...";
-        statusText.innerText = "分割モデル (part1 / part2) を結合して読み込んでいます...";
+        btn.innerText = "⏳ モデル・推論エンジン準備中...";
+        statusText.innerText = "YOLOX-Sモデルと推論エンジンを準備しています（初回のみ数秒かかります）...";
         statusText.style.color = "#00897b";
-        
+
         try {
             const t0 = performance.now();
             await ensureOnnxSession();
             const sec = ((performance.now() - t0) / 1000).toFixed(2);
-            
-            btn.innerText = "✅ 認識モデル準備完了 (YOLOX-S)";
-            btn.style.background = "#388e3c"; 
-            statusText.innerText = `YOLOX-S認識モデルの準備が完了しました（${sec}秒）。オフラインでも高速赤塗りが可能です。`;
+            const modeLabel = (activeBackend === 'webgpu') ? 'WebGPU' : 'WASM';
+
+            btn.innerText = `✅ 準備完了 (YOLOX-S / ${modeLabel})`;
+            btn.style.background = "#388e3c";
+            statusText.innerText = `YOLOX-S認識モデルの準備が完了しました（${modeLabel}・${sec}秒）。オフラインでも高速赤塗りが可能です。`;
             statusText.style.color = "#2e7d32";
         } catch (error) {
             console.error(error);
@@ -731,7 +987,6 @@
         const area = MODEL_INPUT_SIZE * MODEL_INPUT_SIZE;
         const floatData = new Float32Array(3 * area);
 
-        // YOLOXは BGR順 かつ 0〜255のまま入力（/255.0 は行わない）
         for (let i = 0; i < area; i++) {
             const p = i << 2;
             floatData[i] = imgData[p + 2];            // B
@@ -755,10 +1010,27 @@
         return interArea / (areaA + areaB - interArea + 1e-6);
     }
 
-    // YOLOX出力テンソル [1, 8400, 6] (cx, cy, w, h, obj_conf, cls_conf) をStretch逆変換＆NMS
-    function postprocessYoloxOutput(outputTensor, imgW, imgH, confThreshold) {
-        const data = outputTensor.data;
-        const dims = outputTensor.dims;
+    function applyNms(boxes, iouTh, maxKeep) {
+        boxes.sort((a, b) => b.score - a.score);
+        const kept = [];
+        for (let i = 0; i < boxes.length; i++) {
+            const curr = boxes[i];
+            let suppressed = false;
+            for (let j = 0; j < kept.length; j++) {
+                if (calcIoU(curr, kept[j]) > iouTh) {
+                    suppressed = true;
+                    break;
+                }
+            }
+            if (!suppressed) {
+                kept.push(curr);
+                if (kept.length >= maxKeep) break;
+            }
+        }
+        return kept;
+    }
+
+    function postprocessYoloxOutput(data, dims, imgW, imgH, confThreshold) {
         const numAnchors = dims[1];
         const numProps = dims[2];
         const numClasses = numProps - 5;
@@ -794,85 +1066,148 @@
                 boxes.push({ x1, y1, x2, y2, score });
             }
         }
+        return applyNms(boxes, IOU_THRESHOLD, MAX_OBJECTS_TILE);
+    }
 
-        // 信頼度降順でNMS（上限 MAX_OBJECTS 本）
-        boxes.sort((a, b) => b.score - a.score);
-        const kept = [];
-        for (let i = 0; i < boxes.length; i++) {
-            const curr = boxes[i];
-            let suppressed = false;
-            for (let j = 0; j < kept.length; j++) {
-                if (calcIoU(curr, kept[j]) > IOU_THRESHOLD) {
-                    suppressed = true;
-                    break;
-                }
+    async function runInferenceOnCanvas(srcCanvas, confThreshold) {
+        await ensureOnnxSession();
+        let inputTensor = null;
+        let results = null;
+        try {
+            inputTensor = preprocessImageToTensor(srcCanvas);
+            const inputName = ortSession.inputNames[0] || 'images';
+            const outputName = ortSession.outputNames[0] || 'output';
+            results = await ortSession.run({ [inputName]: inputTensor });
+            const outputTensor = results[outputName];
+            const outputData = (typeof outputTensor.getData === 'function')
+                ? await outputTensor.getData()
+                : outputTensor.data;
+            return postprocessYoloxOutput(outputData, outputTensor.dims, srcCanvas.width, srcCanvas.height, confThreshold);
+        } catch (err) {
+            if (activeBackend === 'webgpu') {
+                console.warn('WebGPU runtime error, fallback to wasm:', err);
+                webgpuErrorReason = `WebGPU推論失敗: ${err && err.message ? err.message : String(err)}`;
+                forceWasmFallback = true;
+                await releaseCurrentSession();
+                await ensureOnnxSession();
+                return await runInferenceOnCanvas(srcCanvas, confThreshold);
             }
-            if (!suppressed) {
-                kept.push(curr);
-                if (kept.length >= MAX_OBJECTS) break;
+            throw err;
+        } finally {
+            if (inputTensor && typeof inputTensor.dispose === 'function') inputTensor.dispose();
+            if (results) {
+                Object.values(results).forEach(t => {
+                    if (t && typeof t.dispose === 'function') t.dispose();
+                });
             }
         }
-        return kept;
+    }
+
+    function buildHorizontalTiles(w, h, isPanoramic) {
+        if (!isPanoramic) return [{ x0: 0, tw: w, keepMinX: 0, keepMaxX: w + 1 }];
+        const tileW = Math.min(w, Math.max(320, Math.round(h * 1.25)));
+        if (tileW >= w) return [{ x0: 0, tw: w, keepMinX: 0, keepMaxX: w + 1 }];
+
+        const overlap = Math.round(tileW * 0.25);
+        const stride = Math.max(100, tileW - overlap);
+        const xs = [];
+        let x = 0;
+        while (x + tileW < w) { xs.push(x); x += stride; }
+        const lastX = Math.max(0, w - tileW);
+        if (xs.length === 0 || xs[xs.length - 1] !== lastX) xs.push(lastX);
+
+        return xs.map((x0, idx) => ({
+            x0, tw: tileW,
+            keepMinX: idx === 0 ? 0 : Math.round((x0 + (xs[idx - 1] + tileW)) / 2),
+            keepMaxX: idx === xs.length - 1 ? w + 1 : Math.round((xs[idx + 1] + (x0 + tileW)) / 2)
+        }));
     }
 
     async function runOnnxPainting() {
         if (!originalImage) return alert("先に写真を読み込んでください");
-        
+
         resetZoom();
         btnRunAI.disabled = true;
         btnRunAI.innerText = "⏳ 解析中...";
         statusText.innerText = "内蔵YOLOX-Sモデルで丸太を高速検出しています...";
         statusText.style.color = "#2e7d32";
 
-        let inputTensor = null;
-        let results = null;
         try {
             const tStart = performance.now();
             if (!ortSession) {
                 await ensureOnnxSession();
                 const loadBtn = document.getElementById('btnLoadModel');
-                loadBtn.innerText = "✅ 認識モデル準備完了 (YOLOX-S)";
+                const modeLabel = (activeBackend === 'webgpu') ? 'WebGPU' : 'WASM';
+                loadBtn.innerText = `✅ 準備完了 (YOLOX-S / ${modeLabel})`;
                 loadBtn.style.background = "#388e3c";
                 loadBtn.disabled = true;
             }
 
             const selectedThreshold = parseFloat(document.getElementById('rfThresholdSelect')?.value) || 0.25;
             const cleanCanvas = getCleanImageCanvas();
-            inputTensor = preprocessImageToTensor(cleanCanvas);
+            const tiles = buildHorizontalTiles(canvas.width, canvas.height, currentIsPanoramic);
+            let finalDetections = [];
 
-            const inputName = ortSession.inputNames[0] || 'images';
-            const outputName = ortSession.outputNames[0] || 'output';
-            results = await ortSession.run({ [inputName]: inputTensor });
-            const outputTensor = results[outputName];
+            if (tiles.length === 1) {
+                finalDetections = await runInferenceOnCanvas(cleanCanvas, selectedThreshold);
+            } else {
+                const allAccepted = [];
+                const tileCanvas = document.createElement('canvas');
+                const tileCtx = tileCanvas.getContext('2d');
 
-            const detections = postprocessYoloxOutput(outputTensor, canvas.width, canvas.height, selectedThreshold);
+                for (let i = 0; i < tiles.length; i++) {
+                    const t = tiles[i];
+                    statusText.innerText = `⏳ パノラマ自動分割赤塗り中 (${i + 1} / ${tiles.length} エリア)...`;
+                    await new Promise(r => setTimeout(r, 15));
 
-            // 検出結果を楕円配列として保持（消しゴム・戻す機能で使用）
-            detectedEllipses = detections.map(d => ({
+                    tileCanvas.width = t.tw;
+                    tileCanvas.height = canvas.height;
+                    tileCtx.clearRect(0, 0, t.tw, canvas.height);
+                    tileCtx.drawImage(cleanCanvas, t.x0, 0, t.tw, canvas.height, 0, 0, t.tw, canvas.height);
+
+                    const dets = await runInferenceOnCanvas(tileCanvas, selectedThreshold);
+                    for (let j = 0; j < dets.length; j++) {
+                        const d = dets[j];
+                        const gx1 = d.x1 + t.x0;
+                        const gx2 = d.x2 + t.x0;
+                        const gcx = (gx1 + gx2) / 2;
+                        if (gcx >= t.keepMinX && gcx < t.keepMaxX) {
+                            allAccepted.push({ x1: gx1, y1: d.y1, x2: gx2, y2: d.y2, score: d.score });
+                        }
+                    }
+                }
+                finalDetections = applyNms(allAccepted, PANO_MERGE_IOU, MAX_OBJECTS_TOTAL);
+            }
+
+            detectedEllipses = finalDetections.map(d => ({
                 cx: (d.x1 + d.x2) / 2,
                 cy: (d.y1 + d.y2) / 2,
                 rx: (d.x2 - d.x1) / 2,
-                ry: (d.y2 - d.y1) / 2
+                ry: (d.y2 - d.y1) / 2,
+                isManual: false
             })).filter(e => e.rx > 0 && e.ry > 0);
-            eraserUndoStack = [];
+
+            actionHistory = [];
+            lastAddedEllipse = null;
+            manualAddRadius = null;
             updateUndoButton();
 
-            // マスクへ不透明の赤で塗りつぶし（重複ピクセルは1回のみカウント＝ダブルカウントなし）
             drawMaskFromEllipses();
             recountMaskPixelsAndUpdateUI();
 
             lastDetectionTimeSec = ((performance.now() - tStart) / 1000).toFixed(2);
-            document.getElementById('resultElapsed').innerText = ` (${lastDetectionTimeSec}秒)`;
+            const modeLabel = (activeBackend === 'webgpu') ? 'WebGPU' : 'WASM';
+            const splitNote = tiles.length > 1 ? `・${tiles.length}分割` : '';
+            document.getElementById('resultElapsed').innerText = ` (${modeLabel}${splitNote}・${lastDetectionTimeSec}秒)`;
 
             setInteractionMode('pole');
             renderScene();
 
-            statusText.innerText = `✅ YOLOX-Sで ${detectedLogCount}本を赤塗りしました（${lastDetectionTimeSec}秒）`;
+            statusText.innerText = `✅ ${detectedLogCount}本を赤塗りしました（${modeLabel}${splitNote}・${lastDetectionTimeSec}秒）`;
             statusText.style.color = "#2e7d32";
 
-            // AI赤塗り完了後、自動的に寸法・補正設定ポップアップを表示
             document.getElementById('modalDetectedCount').innerText = detectedLogCount.toLocaleString();
-            document.getElementById('modalElapsedText').innerText = `（${lastDetectionTimeSec}秒）`;
+            document.getElementById('modalElapsedText').innerText = `（${modeLabel}${splitNote}・${lastDetectionTimeSec}秒）`;
             openScaleModal();
 
         } catch (error) {
@@ -881,12 +1216,6 @@
             statusText.innerText = "エラーが発生しました: " + error.message;
             statusText.style.color = "#d32f2f";
         } finally {
-            if (inputTensor && typeof inputTensor.dispose === 'function') inputTensor.dispose();
-            if (results) {
-                Object.values(results).forEach(t => {
-                    if (t && typeof t.dispose === 'function') t.dispose();
-                });
-            }
             btnRunAI.disabled = false;
             btnRunAI.innerText = "⚡ AIで一括赤塗り";
         }
@@ -909,7 +1238,6 @@
         saveLastLayerParams();
         document.getElementById('scaleSettingsModal').style.display = 'none';
 
-        // デフォルトは「中央下にポールを寝かせた状態（横配置）」
         if (crosshairs.length !== 2) {
             crosshairs = [
                 { x: Math.round(canvas.width * 0.30), y: Math.round(canvas.height * 0.80) },
@@ -919,19 +1247,20 @@
 
         showCrosshairs = true;
         actionBar.style.display = 'block';
+        updateAddSizeBarUi();
 
         if (isScaleConfirmed) {
             confirmCrosshairScale();
         } else {
             renderScene();
             const timeLabel = lastDetectionTimeSec ? `（${lastDetectionTimeSec}秒）` : '';
-            statusText.innerText = `3. ${detectedLogCount}本を赤塗り済み${timeLabel}：誤検知は「⚪ 消しゴム」で消去、ポールは「＋」で合わせてください`;
+            statusText.innerText = `3. ${detectedLogCount}本を赤塗り済み${timeLabel}：誤検知は「⚪ 消去」、漏れは「➕ 追加」、ポールは「＋」で合わせてください`;
             statusText.style.color = "#e65100";
         }
     }
 
     // ==========================================
-    // キャンバス描画（元画像 ＋ 赤塗り ＋ 2つの十字マーカー）
+    // キャンバス描画（元画像 ＋ 赤塗り ＋ 追加ハイライト ＋ 2つの十字マーカー）
     // ==========================================
     function renderScene() {
         if (!originalImage) return;
@@ -944,14 +1273,25 @@
             ctx.restore();
         }
 
+        // 追加モード中、直前に追加した楕円を水色枠で分かりやすくハイライト（保存画像には非描画）
+        if (interactionMode === 'add' && lastAddedEllipse && detectedEllipses.includes(lastAddedEllipse)) {
+            const e = lastAddedEllipse;
+            ctx.save();
+            ctx.beginPath();
+            ctx.ellipse(e.cx, e.cy, e.rx, e.ry, 0, 0, 2 * Math.PI);
+            ctx.strokeStyle = '#00e5ff';
+            ctx.lineWidth = Math.max(2, 3 / Math.pow(zoomScale, 0.5));
+            ctx.stroke();
+            ctx.restore();
+        }
+
         if (showCrosshairs && crosshairs.length === 2) {
             const p1 = crosshairs[0];
             const p2 = crosshairs[1];
             const lineScale = 1 / Math.pow(zoomScale, 0.75);
 
             ctx.save();
-            // 消しゴムモード中は十字マーカーを薄くして赤塗りを見やすくする
-            if (interactionMode === 'eraser') {
+            if (interactionMode === 'eraser' || interactionMode === 'add') {
                 ctx.globalAlpha = 0.25;
             }
 
@@ -978,11 +1318,11 @@
 
     function drawCrosshair(x, y, isDragging) {
         const uiScale = 1 / Math.pow(zoomScale, 0.75);
-        const baseArm = isDragging ? Math.max(48, canvas.width * 0.055) : Math.max(36, canvas.width * 0.04);
-        const arm = Math.max(16, baseArm * uiScale);
+        const baseDim = Math.min(canvas.width, canvas.height);
+        const baseArm = isDragging ? Math.max(44, baseDim * 0.06) : Math.max(32, baseDim * 0.045);
+        const arm = Math.max(14, baseArm * uiScale);
 
         ctx.save();
-
         ctx.beginPath();
         ctx.moveTo(x - arm, y);
         ctx.lineTo(x + arm, y);
@@ -1013,42 +1353,42 @@
         ctx.arc(x, y, Math.max(1.8, 3 * uiScale), 0, 2 * Math.PI);
         ctx.fillStyle = '#00e676';
         ctx.fill();
-
         ctx.restore();
     }
 
     // ==========================================
-    // タッチ・マウス操作（ポール移動 / 消しゴム 切替対応）
+    // Pointer Events 統一操作（ポール移動 / 消しゴム / 個別追加）
     // ==========================================
-    function getCanvasCoords(e) {
+    function getCanvasCoordsFromClient(clientX, clientY) {
         const rect = canvas.getBoundingClientRect();
         const scaleX = canvas.width / rect.width;
         const scaleY = canvas.height / rect.height;
-        let clientX, clientY;
-        
-        if (e.touches && e.touches.length > 0) {
-            clientX = e.touches[0].clientX;
-            clientY = e.touches[0].clientY;
-        } else {
-            clientX = e.clientX;
-            clientY = e.clientY;
-        }
-        
-        const x = Math.max(0, Math.min(canvas.width, Math.floor((clientX - rect.left) * scaleX)));
-        const y = Math.max(0, Math.min(canvas.height, Math.floor((clientY - rect.top) * scaleY)));
+        const x = Math.max(0, Math.min(canvas.width, (clientX - rect.left) * scaleX));
+        const y = Math.max(0, Math.min(canvas.height, (clientY - rect.top) * scaleY));
         return { x, y };
     }
 
-    function handlePointerDown(e) {
+    canvas.addEventListener('pointerdown', (e) => {
         if (!showCrosshairs) return;
-        const { x, y } = getCanvasCoords(e);
+        if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
 
-        // 消しゴムモード
+        const { x, y } = getCanvasCoordsFromClient(e.clientX, e.clientY);
+        activePointerId = e.pointerId;
+        pointerDownClientX = e.clientX;
+        pointerDownClientY = e.clientY;
+
         if (interactionMode === 'eraser') {
-            if (e.cancelable) e.preventDefault();
+            e.preventDefault();
+            try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
             isErasing = true;
             currentEraseBatch = [];
             eraseAtPoint(x, y, true);
+            return;
+        }
+
+        if (interactionMode === 'add') {
+            e.preventDefault();
+            try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
             return;
         }
 
@@ -1056,51 +1396,66 @@
         if (crosshairs.length !== 2) return;
         const d0 = Math.hypot(x - crosshairs[0].x, y - crosshairs[0].y);
         const d1 = Math.hypot(x - crosshairs[1].x, y - crosshairs[1].y);
-        const hitRadius = Math.max(32, Math.max(80, canvas.width * 0.12) / zoomScale);
+        const hitRadius = Math.max(32, Math.max(80, Math.min(canvas.width, canvas.height) * 0.14) / zoomScale);
 
         if (d0 <= d1 && d0 < hitRadius) {
             draggingIndex = 0;
         } else if (d1 < d0 && d1 < hitRadius) {
             draggingIndex = 1;
         } else {
+            activePointerId = null;
             return;
         }
 
-        if (e.cancelable) e.preventDefault();
+        e.preventDefault();
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
         isScaleConfirmed = false;
         crosshairs[draggingIndex] = { x, y };
         renderScene();
-    }
+    });
 
-    function handlePointerMove(e) {
-        // 消しゴムなぞり中
+    canvas.addEventListener('pointermove', (e) => {
+        if (activePointerId === null || e.pointerId !== activePointerId) return;
+
         if (isErasing && interactionMode === 'eraser') {
-            if (e.cancelable) e.preventDefault();
-            const { x, y } = getCanvasCoords(e);
+            e.preventDefault();
+            const { x, y } = getCanvasCoordsFromClient(e.clientX, e.clientY);
             eraseAtPoint(x, y, false);
             return;
         }
 
-        // ポール移動中
-        if (draggingIndex === -1) return;
-        if (e.cancelable) e.preventDefault();
-        const { x, y } = getCanvasCoords(e);
-        crosshairs[draggingIndex] = { x, y };
-        renderScene();
-    }
+        if (draggingIndex !== -1 && interactionMode === 'pole') {
+            e.preventDefault();
+            const { x, y } = getCanvasCoordsFromClient(e.clientX, e.clientY);
+            crosshairs[draggingIndex] = { x, y };
+            renderScene();
+        }
+    });
 
-    function handlePointerUp() {
-        // 消しゴム終了時にまとめて面積ピクセル数を再集計＆履歴保存
+    function finishPointerInteraction(e) {
+        if (activePointerId === null || e.pointerId !== activePointerId) return;
+        activePointerId = null;
+
         if (isErasing) {
             isErasing = false;
             if (currentEraseBatch.length > 0) {
-                eraserUndoStack.push(currentEraseBatch);
+                actionHistory.push({ type: 'erase', ellipses: currentEraseBatch });
                 const erasedNum = currentEraseBatch.length;
                 currentEraseBatch = [];
                 recountMaskPixelsAndUpdateUI();
                 updateUndoButton();
-                statusText.innerText = `⚪ ${erasedNum}本を消去しました（残り ${detectedLogCount}本）。ポール合わせへ戻るには「👆 ポール移動」を押してください`;
+                updateAddSizeBarUi();
+                statusText.innerText = `⚪ ${erasedNum}本を消去しました（残り ${detectedLogCount}本）。ポール合わせへ戻るには「👆 ポール」を押してください`;
                 statusText.style.color = "#c62828";
+            }
+            return;
+        }
+
+        if (interactionMode === 'add' && e.type === 'pointerup') {
+            const moveDist = Math.hypot(e.clientX - pointerDownClientX, e.clientY - pointerDownClientY);
+            if (moveDist < 14) {
+                const { x, y } = getCanvasCoordsFromClient(e.clientX, e.clientY);
+                addManualEllipseAt(x, y);
             }
             return;
         }
@@ -1113,13 +1468,8 @@
         }
     }
 
-    canvas.addEventListener('mousedown', handlePointerDown);
-    canvas.addEventListener('mousemove', handlePointerMove);
-    window.addEventListener('mouseup', handlePointerUp);
-
-    canvas.addEventListener('touchstart', handlePointerDown, { passive: false });
-    canvas.addEventListener('touchmove', handlePointerMove, { passive: false });
-    window.addEventListener('touchend', handlePointerUp);
+    canvas.addEventListener('pointerup', finishPointerInteraction);
+    canvas.addEventListener('pointercancel', finishPointerInteraction);
 
     // ==========================================
     // ポール位置の確定・材積計算・保存プレビュー起動
@@ -1153,24 +1503,24 @@
 
     function calculateVolume() {
         if (pixelsPerMeter === 0 || extractedPixelCount === 0) {
-             currentAreaM2 = 0;
-             currentVolumeM3 = 0;
-             document.getElementById('resultArea').innerText = "0.000";
-             document.getElementById('resultVolume').innerText = "0.000";
-             return;
+            currentAreaM2 = 0;
+            currentVolumeM3 = 0;
+            document.getElementById('resultArea').innerText = "0.000";
+            document.getElementById('resultVolume').innerText = "0.000";
+            return;
         }
-        
+
         const meterPerPixel = 1 / pixelsPerMeter;
         const areaPerPixel = meterPerPixel * meterPerPixel;
         const totalAreaM2 = extractedPixelCount * areaPerPixel;
-        
+
         const depthM = parseFloat(document.getElementById('logDepth').value) || 4.0;
         let volumeM3 = totalAreaM2 * depthM;
-        
+
         if (document.getElementById('correctionToggle').checked) {
             volumeM3 = volumeM3 * (4 / 3.141);
         }
-        
+
         currentAreaM2 = totalAreaM2;
         currentVolumeM3 = volumeM3;
         document.getElementById('resultArea').innerText = totalAreaM2.toFixed(3);
@@ -1189,7 +1539,7 @@
                 (position) => {
                     generateImage(position.coords.latitude.toFixed(5), position.coords.longitude.toFixed(5));
                 },
-                (error) => {
+                () => {
                     generateImage(null, null);
                 },
                 { timeout: 5000 }
@@ -1205,7 +1555,7 @@
         offCanvas.height = canvas.height;
         const offCtx = offCanvas.getContext('2d');
 
-        // 元画像＋赤塗りマスクのみを合成（十字マーカーとポール線は除外）
+        // 元画像＋赤塗りマスクのみを合成（十字マーカー・ポール線・追加ハイライトは除外）
         if (originalImage) {
             offCtx.putImageData(originalImage, 0, 0);
         } else {
@@ -1227,22 +1577,28 @@
         const line2 = (lat && lon) ? `位置情報: Lat ${lat}, Lon ${lon}` : `位置情報: 取得できませんでした`;
         const line3 = `検知: ${detectedLogCount}本 / 断面積: ${areaStr} m2 / 概算材積: ${volStr} m3`;
 
-        // テキスト幅に合わせて左下の半透明黒ボックスを自動調整
-        offCtx.font = "16px Arial";
-        const maxTextWidth = Math.max(
+        // 通常写真・パノラマ両対応で左下の情報ボックスを自動スケーリング
+        const fontSize = Math.max(14, Math.min(24, Math.round(Math.min(offCanvas.width * 0.02, offCanvas.height * 0.042))));
+        const lineH = Math.round(fontSize * 1.45);
+        const pad = Math.round(fontSize * 0.75);
+        offCtx.font = `${fontSize}px Arial`;
+
+        const maxTextW = Math.max(
             offCtx.measureText(line1).width,
             offCtx.measureText(line2).width,
             offCtx.measureText(line3).width
         );
-        const boxWidth = Math.min(offCanvas.width - 20, Math.max(430, maxTextWidth + 24));
+        const boxW = Math.min(offCanvas.width - 20, maxTextW + pad * 2);
+        const boxH = lineH * 3 + pad * 1.4;
+        const boxX = 10;
+        const boxY = Math.max(10, offCanvas.height - boxH - 10);
 
-        offCtx.fillStyle = "rgba(0,0,0,0.6)";
-        offCtx.fillRect(10, offCanvas.height - 105, boxWidth, 95);
+        offCtx.fillStyle = "rgba(0,0,0,0.65)";
+        offCtx.fillRect(boxX, boxY, boxW, boxH);
         offCtx.fillStyle = "#FFFFFF";
-
-        offCtx.fillText(line1, 20, offCanvas.height - 80);
-        offCtx.fillText(line2, 20, offCanvas.height - 55);
-        offCtx.fillText(line3, 20, offCanvas.height - 30);
+        offCtx.fillText(line1, boxX + pad, boxY + pad + fontSize * 0.85);
+        offCtx.fillText(line2, boxX + pad, boxY + pad + fontSize * 0.85 + lineH);
+        offCtx.fillText(line3, boxX + pad, boxY + pad + fontSize * 0.85 + lineH * 2);
 
         previewDataUrl = offCanvas.toDataURL('image/jpeg', 0.9);
         document.getElementById('previewImg').src = previewDataUrl;
